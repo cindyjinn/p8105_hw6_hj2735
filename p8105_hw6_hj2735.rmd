@@ -1,0 +1,152 @@
+---
+title: "p8105_hw6_hj2735"
+author: "cindyjin"
+date: "2025-12-02"
+output: github_document
+---
+
+```{r}
+## Load data
+library(tidyverse)
+library(janitor)
+library(broom)
+
+homicide =
+  read_csv("homicide-data.csv") |>
+  clean_names()
+
+## Data cleaning
+homicide_clean =
+  homicide |>
+  mutate(
+    city_state = str_c(city, ", ", state),
+    solved = if_else(disposition %in% c("Closed without arrest", "Open/No arrest"),
+                     0, 1),
+    victim_age = as.numeric(victim_age)
+  ) |>
+  filter(
+    !(city_state %in% c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL")),
+    victim_race %in% c("White", "Black")
+  )
+```
+
+```{r}
+## Filter to Baltimore
+baltimore =
+  homicide_clean |>
+  filter(city_state == "Baltimore, MD")
+
+## Fit logistic regression
+baltimore_glm =
+  glm(
+    solved ~ victim_age + victim_sex + victim_race,
+    data = baltimore,
+    family = binomial()
+  )
+
+## Tidy output
+baltimore_tidy =
+  tidy(baltimore_glm, conf.int = TRUE, exponentiate = TRUE)
+
+## Extract adjusted OR for male vs female
+baltimore_OR =
+  baltimore_tidy |>
+  filter(term == "victim_sexMale") |>
+  select(estimate, conf.low, conf.high)
+```
+
+```{r}
+## Run glm by city_state
+city_results =
+  homicide_clean |>
+  nest(data = -city_state) |>
+  mutate(
+    fit = map(
+      data,
+      ~ glm(
+          solved ~ victim_age + victim_sex + victim_race,
+          data = .x,
+          family = binomial()
+        )
+    ),
+    tidy_fit = map(fit, ~ tidy(.x, conf.int = TRUE, exponentiate = TRUE))
+  ) |>
+  unnest(tidy_fit) |>
+  filter(term == "victim_sexMale") |>
+  select(city_state, estimate, conf.low, conf.high)
+```
+
+```{r}
+city_results_plot =
+  city_results |>
+  arrange(estimate) |>
+  mutate(city_state = factor(city_state, levels = city_state))
+
+ggplot(city_results_plot, aes(x = city_state, y = estimate)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  coord_flip() +
+  labs(
+    x = "City",
+    y = "Adjusted OR (Male vs Female victims)",
+    title = "Adjusted Odds Ratio for Solving Homicides\nComparing Male to Female Victims",
+    subtitle = "Estimated ORs and 95% CIs from logistic regression in each city"
+  )
+```
+
+The plot shows substantial variation across cities in the adjusted odds ratio for solving 
+homicides involving male victims compared with female victims. In many cities, the OR is 
+below 1, suggesting that homicides with male victims are less likely to be solved after 
+adjusting for age and race. A few cities have ORs above 1, indicating higher resolution 
+rates for male-victim cases. The width of the confidence intervals also varies widely, 
+reflecting differences in sample size and data completeness across cities.
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
