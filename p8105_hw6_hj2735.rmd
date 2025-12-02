@@ -5,6 +5,8 @@ date: "2025-12-02"
 output: github_document
 ---
 
+### Problem 1
+
 ```{r}
 ## Load data
 library(tidyverse)
@@ -101,9 +103,102 @@ adjusting for age and race. A few cities have ORs above 1, indicating higher res
 rates for male-victim cases. The width of the confidence intervals also varies widely, 
 reflecting differences in sample size and data completeness across cities.
 
-```{r}
 
+### Problem 2
+
+```{r}
+library(p8105.datasets)
+data("weather_df")
+library(modelr)
+library(broom)
+set.seed(1)
 ```
+
+```{r bootstrap-fit}
+# keep variables we need and drop NAs
+weather_clean =
+  weather_df |>
+  select(tmax, tmin, prcp) |>
+  drop_na()
+
+# 5000 bootstrap samples + fit linear model in each
+boot_df =
+  weather_clean |>
+  bootstrap(5000) |>
+  mutate(
+    model  = map(strap, ~ lm(tmax ~ tmin + prcp, data = .x)),
+    glance = map(model, glance),
+    tidy   = map(model, tidy)
+  )
+
+# extract r^2 from each bootstrap fit
+boot_r2 =
+  boot_df |>
+  unnest(glance) |>
+  select(.id, r2 = r.squared)
+
+# extract slopes for tmin and prcp and compute β1 / β2
+boot_beta_ratio =
+  boot_df |>
+  unnest(tidy) |>
+  select(.id, term, estimate) |>
+  filter(term %in% c("tmin", "prcp")) |>
+  pivot_wider(names_from = term, values_from = estimate) |>
+  mutate(beta_ratio = tmin / prcp) |>
+  select(.id, beta_ratio)
+
+# combine into one dataframe
+boot_summaries =
+  boot_r2 |>
+  inner_join(boot_beta_ratio, by = ".id")
+```
+```{r bootstrap-plots}
+# distribution of r^2
+boot_summaries |>
+  ggplot(aes(x = r2)) +
+  geom_histogram(bins = 30) +
+  labs(
+    title = expression("Bootstrap distribution of " * r^2),
+    x = expression(r^2),
+    y = "Count"
+  )
+
+# distribution of β1 / β2
+boot_summaries |>
+  ggplot(aes(x = beta_ratio)) +
+  geom_histogram(bins = 30) +
+  labs(
+    title = expression("Bootstrap distribution of " * hat(beta)[1] / hat(beta)[2]),
+    x = expression(hat(beta)[1] / hat(beta)[2]),
+    y = "Count"
+  )
+```
+
+```{r bootstrap-CI}
+# 95% CIs using 2.5% and 97.5% quantiles
+boot_summaries |>
+  summarize(
+    r2_lower  = quantile(r2, 0.025),
+    r2_upper  = quantile(r2, 0.975),
+    ratio_lower = quantile(beta_ratio, 0.025),
+    ratio_upper = quantile(beta_ratio, 0.975)
+  )
+boot_summaries
+```
+
+The bootstrap distribution of r^2 is approximately symmetric and centered at
+`r round(mean(boot_summaries$r2), 3)`, with a 95% confidence interval from
+`r round(quantile(boot_summaries$r2, 0.025), 3)` to
+`r round(quantile(boot_summaries$r2, 0.975), 3)`.
+This indicates the model explains a very large proportion of the variability in tmax.
+
+The bootstrap distribution of β1 / β2 is noticeably right-skewed and centered at
+`r round(mean(boot_summaries$beta_ratio), 1)`, with a 95% confidence interval from
+`r round(quantile(boot_summaries$beta_ratio, 0.025), 0)` to
+`r round(quantile(boot_summaries$beta_ratio, 0.975), 0)`.
+Because the entire interval is negative, the estimated effects of tmin and prcp tend to have opposite signs across bootstrap samples.
+
+### Problem 3
 
 ```{r}
 
