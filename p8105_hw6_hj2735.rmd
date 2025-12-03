@@ -201,20 +201,139 @@ Because the entire interval is negative, the estimated effects of tmin and prcp 
 ### Problem 3
 
 ```{r}
+birthweight_raw = 
+  read_csv("birthweight.csv") |>
+  clean_names()
 
+birthweight = 
+  birthweight_raw |>
+  mutate(
+    babysex = factor(babysex,
+                     levels = c(1, 2),
+                     labels = c("male", "female")),
+    
+    frace = factor(frace,
+                   levels = c(1, 2, 3, 4, 8, 9),
+                   labels = c("white", "black", "asian", 
+                              "puerto_rican", "other", "unknown")),
+    
+    mrace = factor(mrace,
+                   levels = c(1, 2, 3, 4, 8),
+                   labels = c("white", "black", "asian", 
+                              "puerto_rican", "other")),
+    
+    malform = factor(malform,
+                     levels = c(0, 1),
+                     labels = c("absent", "present"))
+  )
+
+# check for missing data
+
+birthweight_missing_summary = 
+  birthweight |>
+  summarise(across(everything(), ~ sum(is.na(.))))
+
+birthweight_missing_summary
+
+# keep only complete cases
+
+birthweight = 
+  birthweight |>
+  drop_na()
+
+glimpse(birthweight)
 ```
 
 ```{r}
+library(modelr)
+options(modelr.default = FALSE)
 
+# main proposed model
+model_main = 
+  birthweight |>
+  lm(
+    bwt ~ babysex + bhead + blength + gaweeks + 
+      ppbmi + smoken + wtgain + momage + mrace,
+    data = _
+  )
+
+summary(model_main)
 ```
 
 ```{r}
-
+birthweight |>
+  add_predictions(model_main) |>
+  add_residuals(model_main) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.3) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    x = "Fitted values (predicted birthweight)",
+    y = "Residuals",
+    title = "Residuals vs Fitted for main birthweight model"
+  )
 ```
 
 ```{r}
+cv_df =
+  crossv_mc(birthweight, n = 100, test = 0.2) |>
+  mutate(
+    train = map(train, as_tibble),
+    test  = map(test,  as_tibble)
+  )
+
+cv_models =
+  cv_df |>
+  mutate(
+    # fit all three models on each training set
+    mod_main = map(
+      train,
+      ~ lm(
+        bwt ~ babysex + bhead + blength + gaweeks + 
+          ppbmi + smoken + wtgain + momage + mrace,
+        data = .x
+      )
+    ),
+    mod_len_ga = map(
+      train,
+      ~ lm(
+        bwt ~ blength + gaweeks,
+        data = .x
+      )
+    ),
+    mod_int = map(
+      train,
+      ~ lm(
+        bwt ~ bhead * blength * babysex,
+        data = .x
+      )
+    )
+  ) |>
+  mutate(
+    # compute RMSE on the test set for each model
+    rmse_main   = map2_dbl(mod_main,   test, ~ rmse(model = .x, data = .y)),
+    rmse_len_ga = map2_dbl(mod_len_ga, test, ~ rmse(model = .x, data = .y)),
+    rmse_int    = map2_dbl(mod_int,    test, ~ rmse(model = .x, data = .y))
+  )
+
+cv_summary =
+  cv_models |>
+  summarise(
+    main_model_rmse   = mean(rmse_main),
+    length_ga_rmse    = mean(rmse_len_ga),
+    interaction_rmse  = mean(rmse_int)
+  ) |>
+  pivot_longer(everything(), names_to = "model", values_to = "rmse")
+
+cv_summary
 
 ```
+
+The proposed model includes biologically meaningful predictors of birthweight. Larger head circumference, greater birth length, and higher gestational age are all strongly associated with higher birthweight. Maternal factors also play important roles: higher pre-pregnancy BMI and greater pregnancy weight gain increase birthweight, while smoking decreases it. Female infants weigh slightly less than males, and birthweights differ across maternal race categories. All coefficient directions align with clinical expectations.
+
+The residual–fitted plot shows no major structural pattern, suggesting that the linear model captures the main trends in the data, though variability increases slightly for heavier babies.
+
+Cross-validated RMSE indicates that the proposed model (≈275 g) performs better than both comparison models—the simple model using only length and gestational age (≈333 g) and the fully interacted head–length–sex model (≈289 g). Thus, the proposed model provides the best predictive accuracy among the three.
 
 ```{r}
 
